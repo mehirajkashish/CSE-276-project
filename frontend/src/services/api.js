@@ -117,21 +117,48 @@ export async function probeBackendHealth(baseUrl, timeoutMs = 45000) {
 }
 
 let inflightBackendConnect = null;
+let lastHealthyAt = 0;
+let lastHealthyUrl = '';
+const HEALTH_FRESH_MS = 20000;
 
-export async function ensureBackendConnected() {
+export async function ensureBackendConnected(options = {}) {
+  const { forceProbe = false, onSlowWake } = options;
+  const current = getApiBaseUrl();
+
+  if (
+    !forceProbe &&
+    lastHealthyAt > 0 &&
+    lastHealthyUrl === current &&
+    Date.now() - lastHealthyAt < HEALTH_FRESH_MS
+  ) {
+    return { connected: true, url: current, switched: false };
+  }
+
   if (inflightBackendConnect) return inflightBackendConnect;
 
+  const slowTimer =
+    typeof onSlowWake === 'function'
+      ? setTimeout(() => {
+          onSlowWake();
+        }, 1200)
+      : null;
+
   inflightBackendConnect = (async () => {
-    const current = getApiBaseUrl();
-    const first = await probeBackendHealth(current, 50000);
+    const first = await probeBackendHealth(current, 45000);
     if (first.ok) {
+      lastHealthyAt = Date.now();
+      lastHealthyUrl = current;
       return { connected: true, url: current, switched: false };
     }
 
+    lastHealthyAt = 0;
+
     if (current === HOSTED_BACKEND_URL && first.retryable) {
-      await new Promise((r) => setTimeout(r, 3000));
-      const retry = await probeBackendHealth(current, 50000);
+      await new Promise((r) => setTimeout(r, 2000));
+      const retry = await probeBackendHealth(current, 45000);
       if (retry.ok) {
+        lastHealthyAt = Date.now();
+        lastHealthyUrl = current;
         return { connected: true, url: current, switched: false };
       }
     }
@@ -143,13 +170,16 @@ export async function ensureBackendConnected() {
       current !== HOSTED_BACKEND_URL && (hasCustomSaved || !isLocalFrontendHost(host));
 
     if (canFallbackToHosted) {
-      const fallback = await probeBackendHealth(HOSTED_BACKEND_URL, 55000);
+      const fallback = await probeBackendHealth(HOSTED_BACKEND_URL, 50000);
       if (fallback.ok) {
         setApiBaseUrl('');
         if (getApiBaseUrl() !== HOSTED_BACKEND_URL) {
           setApiBaseUrl(HOSTED_BACKEND_URL);
         }
-        return { connected: true, url: getApiBaseUrl(), switched: true };
+        const activeUrl = getApiBaseUrl();
+        lastHealthyAt = Date.now();
+        lastHealthyUrl = activeUrl;
+        return { connected: true, url: activeUrl, switched: true };
       }
     }
 
@@ -159,6 +189,7 @@ export async function ensureBackendConnected() {
   try {
     return await inflightBackendConnect;
   } finally {
+    if (slowTimer) clearTimeout(slowTimer);
     inflightBackendConnect = null;
   }
 }
@@ -284,7 +315,7 @@ export const authApi = {
 
 // --- Documents API ---
 export const documentApi = {
-  uploadDocuments: async (files, onUploadProgress) => {
+  uploadDocuments: async (files, onUploadProgress, options = {}) => {
     if (isDemo()) {
       // Simulate demo upload
       const uploaded = [];
@@ -308,15 +339,77 @@ export const documentApi = {
       };
     }
 
-    const formData = new FormData();
-    for (let i = 0; i < files.length; i++) {
-      formData.append('files', files[i]);
+    const { signal, onStageChange, skipWakeCheck = false } = options;
+
+    const assertNotAborted = () => {
+      if (signal?.aborted) {
+        const cancelErr = new Error('Upload canceled');
+        cancelErr.code = 'ERR_CANCELED';
+        cancelErr.name = 'CanceledError';
+        throw cancelErr;
+      }
+    };
+
+    assertNotAborted();
+
+    if (!skipWakeCheck) {
+      await ensureBackendConnected({
+        onSlowWake: () =>
+          onStageChange?.('waking', 'Waking backend server (free server cold start)...'),
+      });
+      assertNotAborted();
+      onStageChange?.('uploading', 'Uploading PDF to backend...');
     }
-    const response = await api.post('/documents/upload', formData, {
-      timeout: 180000,
-      onUploadProgress,
-    });
-    return response.data;
+
+    const postUpload = () => {
+      const formData = new FormData();
+      for (let i = 0; i < files.length; i++) {
+        formData.append('files', files[i]);
+      }
+      return api.post('/documents/upload', formData, {
+        timeout: 180000,
+        signal,
+        onUploadProgress,
+      });
+    };
+
+    try {
+      const response = await postUpload();
+      lastHealthyAt = Date.now();
+      lastHealthyUrl = getApiBaseUrl();
+      return response.data;
+    } catch (firstErr) {
+      if (axios.isCancel(firstErr) || firstErr.code === 'ERR_CANCELED' || signal?.aborted) {
+        throw firstErr;
+      }
+
+      const status = firstErr.response?.status;
+      const isConnErr =
+        !firstErr.response ||
+        firstErr.code === 'ERR_NETWORK' ||
+        firstErr.code === 'ECONNABORTED' ||
+        status === 502 ||
+        status === 503 ||
+        status === 504;
+
+      if (!isConnErr) {
+        throw firstErr;
+      }
+
+      lastHealthyAt = 0;
+      onStageChange?.('reconnecting', 'Connection interrupted — reconnecting to server...');
+      const check = await ensureBackendConnected({ forceProbe: true });
+      assertNotAborted();
+      if (!check.connected) {
+        throw firstErr;
+      }
+
+      onStageChange?.('uploading', 'Retrying upload to backend...');
+      const retryResponse = await postUpload();
+      lastHealthyAt = Date.now();
+      lastHealthyUrl = getApiBaseUrl();
+      return retryResponse.data;
+    }
   },
 
   getDocuments: async () => {
@@ -798,7 +891,10 @@ export const dashboardApi = {
         })),
       };
     }
-    const response = await api.get(`/dashboard/analytics?period=${encodeURIComponent(period)}`);
+    const tzOffsetMinutes = -new Date().getTimezoneOffset();
+    const response = await api.get(
+      `/dashboard/analytics?period=${encodeURIComponent(period)}&tz_offset_minutes=${tzOffsetMinutes}`
+    );
     return response.data;
   },
 

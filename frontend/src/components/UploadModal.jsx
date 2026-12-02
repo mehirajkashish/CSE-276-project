@@ -1,6 +1,7 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import axios from 'axios';
 import { X, UploadCloud, FileText, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
-import { documentApi, ensureBackendConnected, getApiBaseUrl } from '../services/api';
+import { documentApi, getApiBaseUrl } from '../services/api';
 
 export default function UploadModal({ isOpen, onClose, onUploadSuccess }) {
   const [dragActive, setDragActive] = useState(false);
@@ -11,6 +12,22 @@ export default function UploadModal({ isOpen, onClose, onUploadSuccess }) {
   const [error, setError] = useState(null);
   const [successInfo, setSuccessInfo] = useState(null);
   const fileInputRef = useRef(null);
+  const abortControllerRef = useRef(null);
+  const processingTimerRef = useRef(null);
+
+  const clearProcessingTimer = () => {
+    if (processingTimerRef.current) {
+      clearInterval(processingTimerRef.current);
+      processingTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearProcessingTimer();
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   if (!isOpen) return null;
 
@@ -79,57 +96,108 @@ export default function UploadModal({ isOpen, onClose, onUploadSuccess }) {
   const handleUpload = async () => {
     if (selectedFiles.length === 0) return;
 
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setUploading(true);
     setError(null);
-    setUploadProgress(20);
-    setProcessingStatus('Uploading PDFs to backend...');
+    setUploadProgress(5);
+    setProcessingStatus('Connecting to backend server...');
+
+    const uploadedDocs = [];
+    const totalFiles = selectedFiles.length;
 
     try {
-      const uploadOnce = () =>
-        documentApi.uploadDocuments(selectedFiles, (progressEvent) => {
-          if (progressEvent.total) {
-            const percent = Math.round((progressEvent.loaded * 50) / progressEvent.total);
-            setUploadProgress(percent);
-          }
-        });
+      for (let i = 0; i < totalFiles; i++) {
+        const file = selectedFiles[i];
+        const basePct = Math.round((i / totalFiles) * 100);
+        const span = Math.round(100 / totalFiles);
+        const fileLabel = totalFiles > 1 ? ` (${i + 1}/${totalFiles})` : '';
+        let serverPhaseStarted = false;
 
-      let result;
-      try {
-        result = await uploadOnce();
-      } catch (firstErr) {
-        const status = firstErr.response?.status;
-        const isConnErr =
-          !firstErr.response ||
-          firstErr.code === 'ERR_NETWORK' ||
-          firstErr.code === 'ECONNABORTED' ||
-          status === 502 ||
-          status === 503 ||
-          status === 504;
-        if (isConnErr) {
-          setProcessingStatus('Reconnecting to backend server & retrying upload...');
-          const check = await ensureBackendConnected();
-          if (check.connected) {
-            result = await uploadOnce();
-          } else {
-            throw firstErr;
+        clearProcessingTimer();
+        setUploadProgress(Math.max(5, basePct + 4));
+        setProcessingStatus(`Uploading "${file.name}"${fileLabel}...`);
+
+        const startServerProcessingTrickle = () => {
+          if (serverPhaseStarted) return;
+          serverPhaseStarted = true;
+          clearProcessingTimer();
+          const startedAt = Date.now();
+          let simFraction = 0.5;
+          setUploadProgress(basePct + Math.round(0.5 * span));
+          setProcessingStatus(`Indexing "${file.name}" (PyMuPDF & FAISS)${fileLabel}...`);
+
+          processingTimerRef.current = setInterval(() => {
+            simFraction = Math.min(0.92, simFraction + (0.92 - simFraction) * 0.14);
+            setUploadProgress(basePct + Math.round(simFraction * span));
+            const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
+            if (elapsedSec >= 4) {
+              setProcessingStatus(
+                `Indexing "${file.name}" (PyMuPDF & FAISS)${fileLabel}... ${elapsedSec}s`
+              );
+            }
+          }, 900);
+        };
+
+        const fileRes = await documentApi.uploadDocuments(
+          [file],
+          (progressEvent) => {
+            if (!progressEvent.total) return;
+            const ratio = Math.min(1, progressEvent.loaded / progressEvent.total);
+            if (ratio >= 1) {
+              startServerProcessingTrickle();
+            } else {
+              const pct = basePct + Math.round(ratio * 0.45 * span);
+              setUploadProgress(Math.max(5, pct));
+            }
+          },
+          {
+            signal: controller.signal,
+            skipWakeCheck: i > 0,
+            onStageChange: (stage, msg) => {
+              if (stage === 'waking' || stage === 'reconnecting') {
+                clearProcessingTimer();
+                serverPhaseStarted = false;
+                setProcessingStatus(msg);
+              } else if (stage === 'uploading') {
+                clearProcessingTimer();
+                serverPhaseStarted = false;
+                setProcessingStatus(`Uploading "${file.name}"${fileLabel}...`);
+              }
+            },
           }
-        } else {
-          throw firstErr;
+        );
+
+        clearProcessingTimer();
+        if (Array.isArray(fileRes?.documents)) {
+          uploadedDocs.push(...fileRes.documents);
         }
+        setUploadProgress(Math.round(((i + 1) / totalFiles) * 100));
       }
 
-      setUploadProgress(85);
-      setProcessingStatus('Extracting text with PyMuPDF, generating embeddings & indexing into FAISS...');
-
-      setTimeout(() => {
-        setUploadProgress(100);
-        setUploading(false);
-        setSuccessInfo(result);
-        if (onUploadSuccess) onUploadSuccess(result);
-      }, 600);
+      const finalResult = {
+        success: true,
+        message: `Successfully ingested ${uploadedDocs.length} document(s).`,
+        documents: uploadedDocs,
+      };
+      setUploadProgress(100);
+      setProcessingStatus('Done! Vector index updated.');
+      setUploading(false);
+      abortControllerRef.current = null;
+      setSuccessInfo(finalResult);
+      if (onUploadSuccess) onUploadSuccess(finalResult);
     } catch (err) {
+      clearProcessingTimer();
+      abortControllerRef.current = null;
       setUploading(false);
       setUploadProgress(0);
+      setProcessingStatus('');
+
+      if (axios.isCancel(err) || err.code === 'ERR_CANCELED' || err.name === 'AbortError') {
+        return;
+      }
+
       const isConnErr =
         !err.response || err.code === 'ERR_NETWORK' || err.code === 'ECONNABORTED';
       const msg = isConnErr
@@ -139,11 +207,22 @@ export default function UploadModal({ isOpen, onClose, onUploadSuccess }) {
     }
   };
 
+  const handleCancelUpload = () => {
+    clearProcessingTimer();
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setUploading(false);
+    setUploadProgress(0);
+    setProcessingStatus('');
+  };
+
   const handleModalClose = () => {
+    handleCancelUpload();
     setSelectedFiles([]);
     setError(null);
     setSuccessInfo(null);
-    setUploading(false);
     onClose();
   };
 
@@ -310,9 +389,8 @@ export default function UploadModal({ isOpen, onClose, onUploadSuccess }) {
             <div className="pt-3 border-t border-[#222222] flex justify-end gap-3">
               <button
                 type="button"
-                onClick={handleModalClose}
-                disabled={uploading}
-                className="px-4 py-2 text-xs font-medium rounded-lg text-[#9A9A9A] hover:text-white hover:bg-[#1A1A1A] transition disabled:opacity-50"
+                onClick={uploading ? handleCancelUpload : handleModalClose}
+                className="px-4 py-2 text-xs font-medium rounded-lg text-[#9A9A9A] hover:text-white hover:bg-[#1A1A1A] transition"
               >
                 Cancel
               </button>

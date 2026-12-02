@@ -23,22 +23,26 @@ class PDFExtractionError(Exception):
     pass
 
 
+_HYPHEN_WRAP_RE = re.compile(r"([A-Za-z])-\s*\n\s*([a-z])")
+_MULTI_NEWLINE_RE = re.compile(r"\n{2,}")
+_DISCLAIMER_REGEXES = [
+    re.compile(r"This\s+PPT\s+should\s+be\s+used\s+as\s+reference\s+only[^\n\.]*[\n\.]*", re.IGNORECASE),
+    re.compile(r"Reading\s+books\s+\(mentioned\s+in\s+syllabus\)\s+is\s+mandatory[^\n\.]*[\n\.]*", re.IGNORECASE),
+    re.compile(r"for\s+the\s+preparation\s+of\s+the\s+examinations?[\n\.]*", re.IGNORECASE),
+    re.compile(r"for\s+the\s+preparation\s+of\s+the\s+exam[^\n\.]*[\n\.]*", re.IGNORECASE),
+]
+
+
 def _clean_disclaimer_boilerplate(text: str) -> str:
     """Strips repetitive classroom slide disclaimers while preserving paragraph structure and fixing hyphenated line-wraps."""
-    patterns = [
-        r"This\s+PPT\s+should\s+be\s+used\s+as\s+reference\s+only[^\n\.]*[\n\.]*",
-        r"Reading\s+books\s+\(mentioned\s+in\s+syllabus\)\s+is\s+mandatory[^\n\.]*[\n\.]*",
-        r"for\s+the\s+preparation\s+of\s+the\s+examinations?[\n\.]*",
-        r"for\s+the\s+preparation\s+of\s+the\s+exam[^\n\.]*[\n\.]*"
-    ]
     cleaned = text.replace("\r\n", "\n").replace("\r", "\n")
     # Rejoin hyphenated words broken across PDF line wraps
-    cleaned = re.sub(r"([A-Za-z])-\s*\n\s*([a-z])", r"\1\2", cleaned)
-    for p in patterns:
-        cleaned = re.sub(p, "", cleaned, flags=re.IGNORECASE)
+    cleaned = _HYPHEN_WRAP_RE.sub(r"\1\2", cleaned)
+    for regex in _DISCLAIMER_REGEXES:
+        cleaned = regex.sub("", cleaned)
     # Collapse inline whitespace per paragraph while keeping paragraph boundaries
     paragraphs = []
-    for para in re.split(r"\n{2,}", cleaned):
+    for para in _MULTI_NEWLINE_RE.split(cleaned):
         normalized = " ".join(para.split()).strip()
         if normalized:
             paragraphs.append(normalized)
@@ -75,7 +79,7 @@ def extract_text_from_pdf(file_path: str) -> Tuple[List[Dict[str, Any]], Dict[st
                 page = doc[page_idx]
                 text = page.get_text("text") or ""
                 cleaned_text = _clean_disclaimer_boilerplate(text)
-                if not cleaned_text and HAS_PYPDF:
+                if not cleaned_text and not text.strip() and HAS_PYPDF:
                     try:
                         if pypdf_reader is None:
                             pypdf_reader = pypdf.PdfReader(file_path)

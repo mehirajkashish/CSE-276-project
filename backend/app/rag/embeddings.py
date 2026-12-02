@@ -2,9 +2,42 @@ import os
 import re
 import math
 import hashlib
-from typing import List
+from collections import Counter
+from functools import lru_cache
+from typing import List, Dict, Tuple
 import numpy as np
 from app.core.config import settings
+
+_STOP_WORDS = frozenset({
+    'the', 'is', 'at', 'which', 'on', 'a', 'an', 'and', 'or', 'to',
+    'in', 'for', 'of', 'with', 'as', 'by', 'that', 'this', 'it', 'from',
+    'are', 'was', 'were', 'be', 'been', 'being', 'have', 'has', 'had'
+})
+_TOKEN_RE = re.compile(r'\b[a-zA-Z0-9_\-\.]{2,}\b')
+
+
+@lru_cache(maxsize=32768)
+def _compute_token_deltas(token: str, dim: int) -> Tuple[Tuple[int, float], ...]:
+    """Compute and cache sparse (bucket_index, signed_weight) projections for one token."""
+    weight = 0.35 if token in _STOP_WORDS else 1.2
+    deltas: Dict[int, float] = {}
+
+    h = int(hashlib.md5(token.encode('utf-8')).hexdigest(), 16)
+    idx = h % dim
+    sign = 1.0 if ((h >> 8) & 1) else -1.0
+    deltas[idx] = sign * weight
+
+    if len(token) >= 4:
+        ng_weight = 0.3 * weight
+        for n in range(3, min(6, len(token) + 1)):
+            for k in range(len(token) - n + 1):
+                ngram = token[k:k + n]
+                h_ng = int(hashlib.sha256(ngram.encode('utf-8')).hexdigest(), 16)
+                ng_idx = h_ng % dim
+                ng_sign = 1.0 if ((h_ng >> 8) & 1) else -1.0
+                deltas[ng_idx] = deltas.get(ng_idx, 0.0) + ng_sign * ng_weight
+
+    return tuple(deltas.items())
 
 def _should_use_sentence_transformers() -> bool:
     configured = (settings.embedding_model or "hybrid-semantic").strip().lower()
@@ -82,36 +115,15 @@ class EmbeddingGenerator:
         dim = self.vector_dim
         vectors = np.zeros((len(texts), dim), dtype=np.float32)
 
-        stop_words = {
-            'the', 'is', 'at', 'which', 'on', 'a', 'an', 'and', 'or', 'to',
-            'in', 'for', 'of', 'with', 'as', 'by', 'that', 'this', 'it', 'from',
-            'are', 'was', 'were', 'be', 'been', 'being', 'have', 'has', 'had'
-        }
-
         for i, text in enumerate(texts):
-            clean_text = text.lower()
-            tokens = re.findall(r'\b[a-zA-Z0-9_\-\.]{2,}\b', clean_text)
-            
-            vec = np.zeros(dim, dtype=np.float32)
-            
-            for token in tokens:
-                weight = 0.35 if token in stop_words else 1.2
-                
-                # Word hash projection
-                h = int(hashlib.md5(token.encode('utf-8')).hexdigest(), 16)
-                idx = h % dim
-                sign = 1.0 if ((h >> 8) & 1) else -1.0
-                vec[idx] += sign * weight
+            tokens = _TOKEN_RE.findall(text.lower())
+            vec_acc = [0.0] * dim
 
-                # Subword n-grams for morphology & typos
-                if len(token) >= 4:
-                    for n in range(3, min(6, len(token) + 1)):
-                        for k in range(len(token) - n + 1):
-                            ngram = token[k:k+n]
-                            h_ng = int(hashlib.sha256(ngram.encode('utf-8')).hexdigest(), 16)
-                            ng_idx = h_ng % dim
-                            ng_sign = 1.0 if ((h_ng >> 8) & 1) else -1.0
-                            vec[ng_idx] += ng_sign * 0.3 * weight
+            for token, count in Counter(tokens).items():
+                for idx, delta in _compute_token_deltas(token, dim):
+                    vec_acc[idx] += delta * count
+
+            vec = np.array(vec_acc, dtype=np.float32)
 
             # L2 Normalization (Cosine Similarity ready)
             norm = np.linalg.norm(vec)

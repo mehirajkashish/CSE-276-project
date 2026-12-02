@@ -675,7 +675,9 @@ export default function Chat() {
     setIsUploadingChatFile(true);
     setUploadProgressText(`Uploading "${file.name}"…`);
     try {
-      const res = await documentApi.uploadDocuments([file]);
+      const res = await documentApi.uploadDocuments([file], undefined, {
+        onStageChange: (_stage, msg) => setUploadProgressText(msg),
+      });
       const doc = (res.documents || [])[0];
       const refreshed = await documentApi.getDocuments();
       setDocuments(refreshed || []);

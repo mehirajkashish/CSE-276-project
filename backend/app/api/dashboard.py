@@ -19,12 +19,11 @@ from app.services.gemini_service import gemini_service
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
 
-def _to_utc_date(dt: Optional[datetime]) -> Optional[date]:
+def _to_local_date(dt: Optional[datetime], offset_minutes: int = 0) -> Optional[date]:
     if not dt:
         return None
-    if dt.tzinfo is None:
-        return dt.date()
-    return dt.astimezone(timezone.utc).date()
+    u = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    return (u + timedelta(minutes=offset_minutes)).date()
 
 
 def _to_utc_dt(dt: Optional[datetime]) -> Optional[datetime]:
@@ -120,19 +119,21 @@ def log_study_activity(
 @router.get("/analytics")
 def get_learning_analytics(
     period: str = Query("7d", pattern="^(7d|30d|all)$"),
+    tz_offset_minutes: int = Query(0, ge=-840, le=840),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Computes 100% real, database-backed learning analytics isolated per user:
-    - Study streak (consecutive active days across chats, uploads, and study activities)
+    - Study streak (consecutive active local days across chats, uploads, and study activities)
     - Documents & chunks indexed
     - Real chat questions + quiz/flashcard questions solved & accuracy %
     - Real focus hours & daily activity series
     - Subject-wise mastery & engagement derived from user's documents & assessments
     """
     now = datetime.now(timezone.utc)
-    today = now.date()
+    local_now = now + timedelta(minutes=tz_offset_minutes)
+    today = local_now.date()
 
     if period == "7d":
         cutoff = now - timedelta(days=6)
@@ -166,15 +167,15 @@ def get_learning_analytics(
     # Active dates across all signals for real consecutive streak
     active_dates = set()
     for d in docs:
-        dt = _to_utc_date(d.upload_date)
+        dt = _to_local_date(d.upload_date, tz_offset_minutes)
         if dt:
             active_dates.add(dt)
     for m in user_msgs:
-        dt = _to_utc_date(m.timestamp)
+        dt = _to_local_date(m.timestamp, tz_offset_minutes)
         if dt:
             active_dates.add(dt)
     for a in activities:
-        dt = _to_utc_date(a.created_at)
+        dt = _to_local_date(a.created_at, tz_offset_minutes)
         if dt:
             active_dates.add(dt)
 
@@ -227,14 +228,14 @@ def get_learning_analytics(
             b_secs = sum(
                 a.duration_seconds
                 for a in period_acts
-                if (_to_utc_date(a.created_at) is not None and start_d <= _to_utc_date(a.created_at) <= end_d)
+                if (_to_local_date(a.created_at, tz_offset_minutes) is not None and start_d <= _to_local_date(a.created_at, tz_offset_minutes) <= end_d)
             )
             b_queries = sum(
                 1 for m in period_msgs
-                if (_to_utc_date(m.timestamp) is not None and start_d <= _to_utc_date(m.timestamp) <= end_d)
+                if (_to_local_date(m.timestamp, tz_offset_minutes) is not None and start_d <= _to_local_date(m.timestamp, tz_offset_minutes) <= end_d)
             ) + sum(
                 max(1, a.total) for a in period_acts
-                if (_to_utc_date(a.created_at) is not None and start_d <= _to_utc_date(a.created_at) <= end_d)
+                if (_to_local_date(a.created_at, tz_offset_minutes) is not None and start_d <= _to_local_date(a.created_at, tz_offset_minutes) <= end_d)
             )
             buckets.append({
                 "day": start_d.strftime("%b %d"),
@@ -247,12 +248,12 @@ def get_learning_analytics(
         for offset in range(6, -1, -1):
             d_day = today - timedelta(days=offset)
             b_secs = sum(
-                a.duration_seconds for a in period_acts if _to_utc_date(a.created_at) == d_day
+                a.duration_seconds for a in period_acts if _to_local_date(a.created_at, tz_offset_minutes) == d_day
             )
             b_queries = sum(
-                1 for m in period_msgs if _to_utc_date(m.timestamp) == d_day
+                1 for m in period_msgs if _to_local_date(m.timestamp, tz_offset_minutes) == d_day
             ) + sum(
-                max(1, a.total) for a in period_acts if _to_utc_date(a.created_at) == d_day
+                max(1, a.total) for a in period_acts if _to_local_date(a.created_at, tz_offset_minutes) == d_day
             )
             buckets.append({
                 "day": d_day.strftime("%a"),

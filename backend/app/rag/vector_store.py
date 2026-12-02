@@ -1,6 +1,7 @@
 import os
 import re
 import json
+import threading
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple
 import numpy as np
@@ -27,6 +28,7 @@ STOP_WORDS = {
 class VectorStore:
     def __init__(self, dimension: int = 384):
         self.dimension = dimension
+        self._lock = threading.RLock()
         self.chunks: List[DocumentChunk] = []
         self.vectors: np.ndarray = np.empty((0, dimension), dtype=np.float32)
         self.faiss_index = None
@@ -70,16 +72,17 @@ class VectorStore:
 
     def _save(self):
         """Persists chunks metadata and vector embeddings to disk."""
-        try:
-            with open(self.chunks_file, "w", encoding="utf-8") as f:
-                json.dump([c.model_dump() for c in self.chunks], f, ensure_ascii=False, indent=2)
+        with self._lock:
+            try:
+                with open(self.chunks_file, "w", encoding="utf-8") as f:
+                    json.dump([c.model_dump() for c in self.chunks], f, ensure_ascii=False, separators=(",", ":"))
 
-            np.save(self.vectors_file, self.vectors)
+                np.save(self.vectors_file, self.vectors)
 
-            if HAS_FAISS and self.faiss_index is not None and self.vectors.shape[0] > 0:
-                faiss.write_index(self.faiss_index, str(self.index_file))
-        except Exception as e:
-            print(f"[VectorStore] Error saving vector store: {e}")
+                if HAS_FAISS and self.faiss_index is not None and self.vectors.shape[0] > 0:
+                    faiss.write_index(self.faiss_index, str(self.index_file))
+            except Exception as e:
+                print(f"[VectorStore] Error saving vector store: {e}")
 
     def add_chunks(self, new_chunks: List[DocumentChunk], new_vectors: np.ndarray):
         """Adds new chunks and their corresponding embeddings to the index."""
@@ -96,47 +99,49 @@ class VectorStore:
                 padded[:, :new_vectors.shape[1]] = new_vectors
                 new_vectors = padded
 
-        self.chunks.extend(new_chunks)
+        with self._lock:
+            self.chunks.extend(new_chunks)
 
-        if self.vectors.shape[0] == 0:
-            self.vectors = new_vectors
-        else:
-            self.vectors = np.vstack([self.vectors, new_vectors])
+            if self.vectors.shape[0] == 0:
+                self.vectors = new_vectors
+            else:
+                self.vectors = np.vstack([self.vectors, new_vectors])
 
-        if HAS_FAISS and self.faiss_index is not None:
-            self.faiss_index.add(new_vectors)
+            if HAS_FAISS and self.faiss_index is not None:
+                self.faiss_index.add(new_vectors)
 
-        self._save()
+            self._save()
 
     def delete_document_chunks(self, document_id: str, user_id: Optional[str] = None) -> int:
         """Removes all chunks associated with a document_id (and user_id if specified)."""
-        keep_indices = []
-        for i, c in enumerate(self.chunks):
-            if c.document_id == document_id:
-                if user_id and c.user_id and c.user_id != user_id:
+        with self._lock:
+            keep_indices = []
+            for i, c in enumerate(self.chunks):
+                if c.document_id == document_id:
+                    if user_id and c.user_id and c.user_id != user_id:
+                        keep_indices.append(i)
+                        continue
+                else:
                     keep_indices.append(i)
-                    continue
+
+            removed_count = len(self.chunks) - len(keep_indices)
+            if removed_count == 0:
+                return 0
+
+            self.chunks = [self.chunks[i] for i in keep_indices]
+
+            if len(keep_indices) > 0:
+                self.vectors = self.vectors[keep_indices]
+                if HAS_FAISS:
+                    self.faiss_index = faiss.IndexFlatIP(self.dimension)
+                    self.faiss_index.add(self.vectors)
             else:
-                keep_indices.append(i)
+                self.vectors = np.empty((0, self.dimension), dtype=np.float32)
+                if HAS_FAISS:
+                    self.faiss_index = faiss.IndexFlatIP(self.dimension)
 
-        removed_count = len(self.chunks) - len(keep_indices)
-        if removed_count == 0:
-            return 0
-
-        self.chunks = [self.chunks[i] for i in keep_indices]
-
-        if len(keep_indices) > 0:
-            self.vectors = self.vectors[keep_indices]
-            if HAS_FAISS:
-                self.faiss_index = faiss.IndexFlatIP(self.dimension)
-                self.faiss_index.add(self.vectors)
-        else:
-            self.vectors = np.empty((0, self.dimension), dtype=np.float32)
-            if HAS_FAISS:
-                self.faiss_index = faiss.IndexFlatIP(self.dimension)
-
-        self._save()
-        return removed_count
+            self._save()
+            return removed_count
 
     def safe_reindex_missing(self) -> int:
         """

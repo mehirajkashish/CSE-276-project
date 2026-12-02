@@ -3,6 +3,7 @@ from pathlib import Path
 from fastapi import APIRouter, UploadFile, File, Depends, HTTPException, status
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.database import get_db
 from app.core.config import UPLOADS_DIR
@@ -52,7 +53,8 @@ async def upload_documents(
                 errors.append(f"'{file.filename}' rejected: Exceeds 50MB file size limit.")
                 continue
 
-            doc = document_service.process_and_add_pdf(
+            doc = await run_in_threadpool(
+                document_service.process_and_add_pdf,
                 db=db,
                 user_id=current_user.id,
                 filename=file.filename,
