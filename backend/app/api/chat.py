@@ -278,12 +278,13 @@ def _prepare_chat_context(db: Session, current_user: User, request: ChatRequest)
     top_k = request.top_k if request.top_k and request.top_k > 0 else (6 if mode == "research" else 4)
 
     is_greeting = gemini_service.is_casual_conversation(clean_question)
-    explicit_doc_query = _is_document_scoped_query(clean_question, request.document_ids)
+    use_pdfs = True if request.use_pdfs is None else bool(request.use_pdfs)
+    explicit_doc_query = use_pdfs and _is_document_scoped_query(clean_question, request.document_ids)
     citations: List[SourceCitation] = []
     searched_names: List[str] = []
     user_docs_count = 0
 
-    if not is_greeting:
+    if use_pdfs and not is_greeting:
         retrieval_query = _build_retrieval_query(clean_question, history)
         # Strict high threshold (0.30) for general queries so irrelevant PDFs never hijack universal questions
         threshold = 0.08 if explicit_doc_query else 0.30
@@ -296,7 +297,7 @@ def _prepare_chat_context(db: Session, current_user: User, request: ChatRequest)
             score_threshold=threshold,
         )
 
-    strict_doc_missing = (not is_greeting) and explicit_doc_query and (user_docs_count > 0) and (len(citations) == 0)
+    strict_doc_missing = use_pdfs and (not is_greeting) and explicit_doc_query and (user_docs_count > 0) and (len(citations) == 0)
 
     # Optional Web Search for current/real-time questions
     web_results: List[Dict[str, str]] = []
@@ -609,10 +610,10 @@ def execute_chat_action(
             ChatMessage.conversation_id == conv.id,
         ).first()
 
-    # Determine target document ID from request filter, referenced message citations, or latest user doc
-    target_doc_id = request.document_ids[0] if request.document_ids else None
+    use_pdfs = True if request.use_pdfs is None else bool(request.use_pdfs)
+    target_doc_id = (request.document_ids[0] if request.document_ids else None) if use_pdfs else None
     ref_citations: List[SourceCitation] = []
-    if ref_msg and ref_msg.source_metadata:
+    if use_pdfs and ref_msg and ref_msg.source_metadata:
         try:
             ref_citations = [SourceCitation(**item) for item in json.loads(ref_msg.source_metadata)]
             if not target_doc_id and ref_citations:
@@ -620,7 +621,7 @@ def execute_chat_action(
         except Exception:
             ref_citations = []
 
-    if not target_doc_id:
+    if use_pdfs and not target_doc_id:
         latest_doc = db.query(Document).filter(Document.user_id == current_user.id).order_by(Document.upload_date.desc()).first()
         if latest_doc:
             target_doc_id = latest_doc.id

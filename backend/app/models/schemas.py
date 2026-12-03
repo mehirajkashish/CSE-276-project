@@ -97,6 +97,7 @@ class ChatRequest(BaseModel):
     mode: Optional[str] = "learn"  # "learn" | "exam" | "practice" | "code" | "research" | "writing"
     model: Optional[str] = None
     language: Optional[str] = "auto"
+    use_pdfs: Optional[bool] = True
     use_web_search: Optional[bool] = None
     replace_from_message_id: Optional[str] = None
 
@@ -132,6 +133,7 @@ class ChatActionRequest(BaseModel):
     mode: Optional[str] = "learn"
     model: Optional[str] = None
     language: Optional[str] = "auto"
+    use_pdfs: Optional[bool] = True
 
 class MessageResponse(BaseModel):
     id: str

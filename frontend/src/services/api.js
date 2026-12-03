@@ -462,6 +462,7 @@ export const chatApi = {
     explanation_level = 'intermediate',
     model = null,
     language = 'auto',
+    use_pdfs = true,
     use_web_search = null,
     replace_from_message_id = null,
   }) => {
@@ -522,6 +523,7 @@ export const chatApi = {
       explanation_level,
       ...(model ? { model } : {}),
       ...(language ? { language } : {}),
+      use_pdfs,
       ...(use_web_search !== null ? { use_web_search } : {}),
       replace_from_message_id,
     });
@@ -537,6 +539,7 @@ export const chatApi = {
     explanation_level = 'intermediate',
     model = null,
     language = 'auto',
+    use_pdfs = true,
     use_web_search = null,
     replace_from_message_id = null,
     signal,
@@ -554,6 +557,7 @@ export const chatApi = {
         explanation_level,
         model,
         language,
+        use_pdfs,
         use_web_search,
         replace_from_message_id,
       });
@@ -601,6 +605,10 @@ export const chatApi = {
     }
 
     try {
+      await ensureBackendConnected();
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
       const resp = await fetch(`${getApiBaseUrl()}/chat/stream`, {
         method: 'POST',
         headers: {
@@ -616,6 +624,7 @@ export const chatApi = {
           explanation_level,
           ...(model ? { model } : {}),
           ...(language ? { language } : {}),
+          use_pdfs,
           ...(use_web_search !== null ? { use_web_search } : {}),
           replace_from_message_id,
         }),
@@ -644,6 +653,8 @@ export const chatApi = {
       if (!resp.body) {
         throw new Error('Streaming is not supported in this browser environment.');
       }
+      lastHealthyAt = Date.now();
+      lastHealthyUrl = getApiBaseUrl();
 
       const reader = resp.body.getReader();
       const decoder = new TextDecoder();
@@ -731,6 +742,7 @@ export const chatApi = {
     mode = 'learn',
     model = null,
     language = 'auto',
+    use_pdfs = true,
   }) => {
     if (isDemo()) {
       return chatApi.sendMessage({
@@ -741,6 +753,7 @@ export const chatApi = {
         explanation_level,
         model,
         language,
+        use_pdfs,
       });
     }
     const response = await api.post('/chat/action', {
@@ -752,6 +765,7 @@ export const chatApi = {
       mode,
       ...(model ? { model } : {}),
       ...(language ? { language } : {}),
+      use_pdfs,
     });
     return response.data;
   },

@@ -34,8 +34,7 @@ const EXPLANATION_LEVELS = [
 
 const CHAT_MODELS = [
   { id: 'gemini-flash-lite-latest',      label: 'Flash-Lite Latest',    badge: 'Fast',     desc: 'Fast & reliable default for study & chat' },
-  { id: 'gemini-3.1-flash-lite',         label: 'Gemini 3.1 Flash-Lite', badge: 'Speed',   desc: 'Lightweight 3.1 model for crisp answers' },
-  { id: 'gemini-3.1-flash-lite-preview', label: 'Gemini 3.1 Lite Prev', badge: 'Preview',  desc: 'Latest 3.1 Flash-Lite preview release' },
+  { id: 'gemini-3.1-flash-lite-preview', label: 'Gemini 3.1 Flash-Lite', badge: 'Speed',   desc: 'Lightweight 3.1 model for crisp answers' },
   { id: 'gemini-flash-latest',           label: 'Gemini Flash Latest',  badge: 'Balanced', desc: 'Richer multi-step reasoning & synthesis' },
   { id: 'gemini-3-flash-preview',        label: 'Gemini 3 Flash',       badge: 'Next-Gen', desc: 'Next-gen preview for deeper analysis' },
   { id: 'gemini-pro-latest',             label: 'Gemini Pro Latest',    badge: 'Deep',     desc: 'Complex proofs & code (subject to quota)' },
@@ -86,6 +85,7 @@ function ChatSidebarContent({
   documents,
   docListOpen,
   setDocListOpen,
+  usePdfs,
   selectedDocIds,
   onToggleDoc,
   isFullScreen,
@@ -228,18 +228,27 @@ function ChatSidebarContent({
             <ChevronDown className={`w-3 h-3 transition-transform ${docListOpen ? 'rotate-180' : ''}`} />
           </button>
           {docListOpen && (
-            <div className="space-y-0.5 max-h-36 overflow-y-auto scrollbar-thin mt-1.5">
+            <div className="space-y-0.5 max-h-40 overflow-y-auto scrollbar-thin mt-1.5">
+              <button
+                onClick={() => onToggleDoc('none')}
+                className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-[11px] text-left transition ${
+                  !usePdfs ? 'bg-[#242424] text-white' : 'text-[#9A9A9A] hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-3 h-3 shrink-0" />
+                General Chat (No PDFs)
+              </button>
               <button
                 onClick={() => onToggleDoc('all')}
                 className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-[11px] text-left transition ${
-                  selectedDocIds.length === 0 ? 'bg-[#242424] text-white' : 'text-[#9A9A9A] hover:text-white'
+                  usePdfs && selectedDocIds.length === 0 ? 'bg-[#242424] text-white' : 'text-[#9A9A9A] hover:text-white'
                 }`}
               >
                 <BookOpen className="w-3 h-3 shrink-0" />
                 All documents
               </button>
               {documents.slice(0, 6).map((doc) => {
-                const sel = selectedDocIds.includes(doc.id);
+                const sel = usePdfs && selectedDocIds.includes(doc.id);
                 return (
                   <button
                     key={doc.id}
@@ -294,6 +303,11 @@ export default function Chat() {
   const [messages,       setMessages]       = useState([]);
   const [inputQuestion,  setInputQuestion]  = useState('');
   const [documents,      setDocuments]      = useState([]);
+  const [usePdfs,        setUsePdfs]        = useState(() => {
+    if (preselectedDocId) return true;
+    const saved = localStorage.getItem('studymind_use_pdfs');
+    return saved === null ? true : saved !== 'false';
+  });
   const [selectedDocIds, setSelectedDocIds] = useState(preselectedDocId ? [preselectedDocId] : []);
   const [loading,        setLoading]        = useState(false);
   const [isStreaming,    setIsStreaming]     = useState(false);
@@ -309,6 +323,7 @@ export default function Chat() {
   const [useWebSearch,    setUseWebSearch]    = useState(null); // null=auto | true=force web search
   const [selectedModel,   setSelectedModel]   = useState(() => {
     const saved = localStorage.getItem('studymind_chat_model');
+    if (saved === 'gemini-3.1-flash-lite') return 'gemini-3.1-flash-lite-preview';
     return saved || 'gemini-flash-lite-latest';
   });
   const [selectedLanguage, setSelectedLanguage] = useState(() => {
@@ -339,6 +354,10 @@ export default function Chat() {
   useEffect(() => {
     localStorage.setItem('studymind_chat_model', selectedModel);
   }, [selectedModel]);
+
+  useEffect(() => {
+    localStorage.setItem('studymind_use_pdfs', String(usePdfs));
+  }, [usePdfs]);
 
   useEffect(() => {
     localStorage.setItem('studymind_chat_language', selectedLanguage);
@@ -389,7 +408,7 @@ export default function Chat() {
   /* ── Effects ── */
   useEffect(() => { loadInitialData(); return () => abortControllerRef.current?.abort(); }, []); // eslint-disable-line
   useEffect(() => { scrollToBottom(); }, [messages, loading, scrollToBottom]);
-  useEffect(() => { if (preselectedDocId) setSelectedDocIds([preselectedDocId]); }, [preselectedDocId]);
+  useEffect(() => { if (preselectedDocId) { setUsePdfs(true); setSelectedDocIds([preselectedDocId]); } }, [preselectedDocId]);
   useEffect(() => { if (isNewQuery) handleNewConversation(); }, [isNewQuery]); // eslint-disable-line
   useEffect(() => { if (activeConversationId && !isStreaming) loadConversationMessages(activeConversationId); }, [activeConversationId]); // eslint-disable-line
 
@@ -520,7 +539,9 @@ export default function Chat() {
   const handleStopGeneration = () => abortControllerRef.current?.abort();
 
   const handleToggleDoc = (docId) => {
-    if (docId === 'all') { setSelectedDocIds([]); return; }
+    if (docId === 'none') { setUsePdfs(false); setSelectedDocIds([]); return; }
+    if (docId === 'all') { setUsePdfs(true); setSelectedDocIds([]); return; }
+    setUsePdfs(true);
     setSelectedDocIds((prev) => prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]);
   };
 
@@ -555,12 +576,13 @@ export default function Chat() {
       await chatApi.streamMessage({
         question: trimmed,
         conversation_id: activeConversationId,
-        document_ids: selectedDocIds,
+        document_ids: usePdfs ? selectedDocIds : [],
         top_k: chatMode === 'research' ? 6 : 4,
         mode: chatMode,
         explanation_level: tutorLevel,
         model: selectedModel,
         language: selectedLanguage,
+        use_pdfs: usePdfs,
         use_web_search: useWebSearch,
         replace_from_message_id: replaceFromMessageId,
         signal: ctrl.signal,
@@ -624,7 +646,7 @@ export default function Chat() {
     if (loading || isStreaming) return;
     setError(null); setLoading(true);
     try {
-      const res = await chatApi.runContextualAction({ action_type: actionType, conversation_id: activeConversationId, message_id: refMessage?.id || null, document_ids: selectedDocIds, explanation_level: actionType === 'explain_simpler' ? 'beginner' : tutorLevel, mode: chatMode, model: selectedModel, language: selectedLanguage });
+      const res = await chatApi.runContextualAction({ action_type: actionType, conversation_id: activeConversationId, message_id: refMessage?.id || null, document_ids: usePdfs ? selectedDocIds : [], explanation_level: actionType === 'explain_simpler' ? 'beginner' : tutorLevel, mode: chatMode, model: selectedModel, language: selectedLanguage, use_pdfs: usePdfs });
       const labels = { explain_simpler: 'Explain simpler', example: 'Give a worked example', summarize: 'Summarize key takeaways', mcqs: 'Generate practice MCQs', flashcards: 'Create flashcards', practice_questions: 'Give practice questions' };
       const now = new Date().toISOString();
       setMessages((prev) => [...(Array.isArray(prev) ? prev : []),
@@ -681,7 +703,7 @@ export default function Chat() {
       const doc = (res.documents || [])[0];
       const refreshed = await documentApi.getDocuments();
       setDocuments(refreshed || []);
-      if (doc) setSelectedDocIds([doc.id]);
+      if (doc) { setUsePdfs(true); setSelectedDocIds([doc.id]); }
       setMessages((prev) => [...(Array.isArray(prev) ? prev : []),
         { id: `sys-${Date.now()}`, role: 'system', content: `✅ Indexed "${file.name}" — ${doc?.total_pages ?? 1} pages, ${doc?.total_chunks ?? 1} chunks. Ready for RAG queries.`, timestamp: new Date().toISOString() },
       ]);
@@ -736,6 +758,7 @@ export default function Chat() {
     documents,
     docListOpen,
     setDocListOpen,
+    usePdfs,
     selectedDocIds,
     onToggleDoc: handleToggleDoc,
     isFullScreen,
@@ -1248,16 +1271,24 @@ export default function Chat() {
                     <button
                       type="button"
                       onClick={() => { setDocScopeOpen((v) => !v); setModelMenuOpen(false); setLangMenuOpen(false); }}
-                      title="Choose PDFs to reference"
+                      title={
+                        !usePdfs
+                          ? 'General Chat (No PDFs) — answering outside uploaded PDFs'
+                          : 'Choose PDFs to reference'
+                      }
                       className={`inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-medium border transition ${
-                        selectedDocIds.length > 0
+                        !usePdfs || selectedDocIds.length > 0
                           ? 'bg-[#242424] border-[#3A3A3A] text-white'
                           : 'bg-[#1A1A1A] border-[#262626] text-[#9A9A9A] hover:text-white hover:border-[#3A3A3A]'
                       }`}
                     >
-                      <BookOpen className="w-3 h-3 shrink-0" />
+                      {!usePdfs ? <Sparkles className="w-3 h-3 shrink-0" /> : <BookOpen className="w-3 h-3 shrink-0" />}
                       <span className="hidden xs:inline sm:inline">
-                        {selectedDocIds.length > 0 ? `${selectedDocIds.length} PDF` : `All PDFs (${documents.length})`}
+                        {!usePdfs
+                          ? 'No PDFs'
+                          : selectedDocIds.length > 0
+                          ? `${selectedDocIds.length} PDF`
+                          : `All PDFs (${documents.length})`}
                       </span>
                       <ChevronDown className={`w-3 h-3 text-[#666666] transition-transform ${docScopeOpen ? 'rotate-180' : ''}`} />
                     </button>
@@ -1269,22 +1300,35 @@ export default function Chat() {
                         </div>
                         <button
                           type="button"
+                          onClick={() => { handleToggleDoc('none'); setDocScopeOpen(false); }}
+                          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition ${
+                            !usePdfs ? 'bg-[#242424] text-white' : 'text-[#9A9A9A] hover:bg-[#1A1A1A] hover:text-white'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <Sparkles className="w-3.5 h-3.5" />
+                            General Chat (No PDFs)
+                          </span>
+                          {!usePdfs && <Check className="w-3.5 h-3.5 text-white" />}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => { handleToggleDoc('all'); setDocScopeOpen(false); }}
                           className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition ${
-                            selectedDocIds.length === 0 ? 'bg-[#242424] text-white' : 'text-[#9A9A9A] hover:bg-[#1A1A1A] hover:text-white'
+                            usePdfs && selectedDocIds.length === 0 ? 'bg-[#242424] text-white' : 'text-[#9A9A9A] hover:bg-[#1A1A1A] hover:text-white'
                           }`}
                         >
                           <span className="flex items-center gap-2">
                             <BookOpen className="w-3.5 h-3.5" />
                             All uploaded PDFs ({documents.length})
                           </span>
-                          {selectedDocIds.length === 0 && <Check className="w-3.5 h-3.5 text-white" />}
+                          {usePdfs && selectedDocIds.length === 0 && <Check className="w-3.5 h-3.5 text-white" />}
                         </button>
 
                         {documents.length > 0 && (
                           <div className="max-h-44 overflow-y-auto space-y-0.5 pt-1 border-t border-[#222222] scrollbar-thin">
                             {documents.map((d) => {
-                              const sel = selectedDocIds.includes(d.id);
+                              const sel = usePdfs && selectedDocIds.includes(d.id);
                               return (
                                 <button
                                   key={d.id}

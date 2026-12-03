@@ -134,22 +134,38 @@ export default function Navbar({ title, onOpenMobileNav, onOpenUpload, onNewChat
             <div className="absolute right-0 mt-2 w-[min(18rem,calc(100vw-1.5rem))] bg-[#141414] border border-[#262626] rounded-2xl shadow-2xl p-3 z-50 text-xs text-white space-y-2 animate-in fade-in zoom-in-95">
               <div className="flex items-center justify-between border-b border-[#222222] pb-2">
                 <span className="font-bold text-white">Study Notifications</span>
-                <span className="text-[10px] text-[#9A9A9A] font-mono">2 New</span>
+                <span className="text-[10px] text-[#9A9A9A] font-mono">Live</span>
               </div>
               <div className="space-y-2">
                 <div className="p-2.5 rounded-xl bg-[#1A1A1A] border border-[#262626] space-y-0.5">
                   <div className="flex items-center gap-1.5 text-amber-400 font-semibold text-[11px]">
                     <Flame className="w-3 h-3" />
-                    <span>5-Day Study Streak Active!</span>
+                    <span>
+                      {(stats?.study_streak_days ?? 0) > 0
+                        ? `${stats.study_streak_days}-Day Study Streak Active!`
+                        : 'Start Your Study Streak Today'}
+                    </span>
                   </div>
-                  <p className="text-[10px] text-[#9A9A9A]">Complete 1 practice MCQ today to keep your streak going.</p>
+                  <p className="text-[10px] text-[#9A9A9A]">
+                    {(stats?.study_streak_days ?? 0) > 0
+                      ? 'Complete a chat, upload, or practice quiz today to keep your streak going.'
+                      : 'Ask StudyMind AI a question or finish a practice quiz to begin your streak.'}
+                  </p>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[#1A1A1A] border border-[#262626] space-y-0.5">
                   <div className="flex items-center gap-1.5 text-white font-semibold text-[11px]">
                     <BookOpen className="w-3 h-3" />
-                    <span>Spaced Repetition Due</span>
+                    <span>
+                      {(stats?.total_documents ?? 0) > 0
+                        ? `${stats.total_documents} PDF${stats.total_documents === 1 ? '' : 's'} Indexed`
+                        : 'Upload Study Material'}
+                    </span>
                   </div>
-                  <p className="text-[10px] text-[#94A3B8]">Review 3 unmastered flashcards in Unit 5 Disaster Management.</p>
+                  <p className="text-[10px] text-[#94A3B8]">
+                    {(stats?.total_documents ?? 0) > 0
+                      ? `${stats?.total_chunks ?? 0} chunks ready in FAISS for grounded Q&A and flashcards.`
+                      : 'Upload lecture notes or textbooks to generate flashcards, quizzes, and summaries.'}
+                  </p>
                 </div>
               </div>
             </div>

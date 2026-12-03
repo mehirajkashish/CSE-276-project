@@ -11,7 +11,7 @@ import { Sparkles, LogIn } from 'lucide-react';
 export default function AppLayout() {
   const { isDemoMode, exitDemoMode } = useAuth();
   const [health, setHealth] = useState(null);
-  const [stats, setStats] = useState({ total_documents: 0, total_chunks: 0 });
+  const [stats, setStats] = useState({ total_documents: 0, total_chunks: 0, study_streak_days: 0 });
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -20,15 +20,17 @@ export default function AppLayout() {
 
   const fetchHealthAndStats = async () => {
     try {
-      const [h, s] = await Promise.all([
+      const [h, s, a] = await Promise.all([
         systemApi.getHealth().catch(() => null),
         dashboardApi.getStats().catch(() => null),
+        dashboardApi.getAnalytics('7d').catch(() => null),
       ]);
       if (h) setHealth(h);
-      if (s) {
+      if (s || a) {
         setStats({
-          total_documents: s.total_documents || 0,
-          total_chunks: s.total_chunks || 0,
+          total_documents: s?.total_documents ?? a?.total_documents ?? 0,
+          total_chunks: s?.total_chunks ?? a?.total_chunks ?? 0,
+          study_streak_days: a?.study_streak_days ?? 0,
         });
       }
     } catch (e) {

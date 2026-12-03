@@ -66,16 +66,10 @@ class GeminiProviderAdapter(LLMProviderAdapter):
             "desc": "Fast & reliable default for everyday chat and study",
         },
         {
-            "id": "gemini-3.1-flash-lite",
+            "id": "gemini-3.1-flash-lite-preview",
             "label": "Gemini 3.1 Flash-Lite",
             "badge": "Speed",
             "desc": "Lightweight 3.1 model for crisp, rapid answers",
-        },
-        {
-            "id": "gemini-3.1-flash-lite-preview",
-            "label": "Gemini 3.1 Lite Prev",
-            "badge": "Preview",
-            "desc": "Latest 3.1 Flash-Lite preview release",
         },
         {
             "id": "gemini-flash-latest",
@@ -97,9 +91,12 @@ class GeminiProviderAdapter(LLMProviderAdapter):
         },
     ]
 
+    MODEL_ALIASES = {
+        "gemini-3.1-flash-lite": "gemini-3.1-flash-lite-preview",
+    }
+
     FALLBACK_ORDER = [
         "gemini-flash-lite-latest",
-        "gemini-3.1-flash-lite",
         "gemini-3.1-flash-lite-preview",
         "gemini-flash-latest",
         "gemini-3-flash-preview",
@@ -151,7 +148,8 @@ class GeminiProviderAdapter(LLMProviderAdapter):
         }
 
     def _candidate_models(self, preferred_model: Optional[str]) -> List[str]:
-        primary = (preferred_model or settings.gemini_model or self.FALLBACK_ORDER[0]).strip()
+        raw = (preferred_model or settings.gemini_model or self.FALLBACK_ORDER[0]).strip()
+        primary = self.MODEL_ALIASES.get(raw, raw)
         return [primary] + [m for m in self.FALLBACK_ORDER if m != primary]
 
     def _extract_error(self, resp: requests.Response) -> str:
@@ -180,35 +178,37 @@ class GeminiProviderAdapter(LLMProviderAdapter):
         headers = {"x-goog-api-key": api_key}
         last_error = "Gemini request failed."
 
-        for candidate in self._candidate_models(model):
+        candidates = self._candidate_models(model)
+        for idx, candidate in enumerate(candidates):
+            has_next = idx < len(candidates) - 1
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate}:generateContent"
             for attempt in range(2):
                 try:
-                    resp = requests.post(url, headers=headers, json=payload, timeout=30.0)
+                    resp = requests.post(url, headers=headers, json=payload, timeout=(8.0, 22.0))
                 except requests.RequestException as exc:
                     last_error = f"Gemini network error: {exc}"
-                    if attempt == 0:
-                        time.sleep(0.5)
+                    if attempt == 0 and not has_next:
+                        time.sleep(0.3)
                         continue
                     break
 
                 if resp.status_code == 200:
                     data = resp.json()
-                    candidates = data.get("candidates", [])
-                    if not candidates:
+                    cand_list = data.get("candidates", [])
+                    if not cand_list:
                         raise LLMProviderError("Gemini returned empty candidates.")
-                    parts = candidates[0].get("content", {}).get("parts", [])
+                    parts = cand_list[0].get("content", {}).get("parts", [])
                     chunks = [p.get("text", "") for p in parts if not p.get("thought") and p.get("text")]
                     if chunks:
                         return "\n".join(chunks).strip(), candidate
                     if parts and parts[0].get("text"):
                         return parts[0]["text"].strip(), candidate
-                    finish_reason = candidates[0].get("finishReason", "UNKNOWN")
+                    finish_reason = cand_list[0].get("finishReason", "UNKNOWN")
                     raise LLMProviderError(f"Gemini returned no text (finish reason: {finish_reason}).")
 
                 last_error = self._extract_error(resp)
-                if resp.status_code in (429, 500, 503) and attempt == 0:
-                    time.sleep(0.6)
+                if resp.status_code in (429, 500, 503) and attempt == 0 and not has_next:
+                    time.sleep(0.4)
                     continue
                 if resp.status_code in (404, 429, 500, 503):
                     break
@@ -234,15 +234,17 @@ class GeminiProviderAdapter(LLMProviderAdapter):
         used_model = model
         last_error = "Gemini stream failed."
 
-        for candidate in self._candidate_models(model):
+        candidates = self._candidate_models(model)
+        for idx, candidate in enumerate(candidates):
+            has_next = idx < len(candidates) - 1
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate}:streamGenerateContent?alt=sse"
             for attempt in range(2):
                 try:
-                    r = requests.post(url, headers=headers, json=payload, timeout=(15.0, 60.0), stream=True)
+                    r = requests.post(url, headers=headers, json=payload, timeout=(8.0, 18.0), stream=True)
                 except requests.RequestException as exc:
                     last_error = f"Gemini stream network error: {exc}"
-                    if attempt == 0:
-                        time.sleep(0.5)
+                    if attempt == 0 and not has_next:
+                        time.sleep(0.3)
                         continue
                     break
 
@@ -254,8 +256,8 @@ class GeminiProviderAdapter(LLMProviderAdapter):
                 last_error = self._extract_error(r)
                 status_code = r.status_code
                 r.close()
-                if status_code in (429, 500, 503) and attempt == 0:
-                    time.sleep(0.6)
+                if status_code in (429, 500, 503) and attempt == 0 and not has_next:
+                    time.sleep(0.4)
                     continue
                 if status_code in (404, 429, 500, 503):
                     break
@@ -269,7 +271,7 @@ class GeminiProviderAdapter(LLMProviderAdapter):
 
         try:
             resp.encoding = "utf-8"
-            for raw_line in resp.iter_lines(decode_unicode=True):
+            for raw_line in resp.iter_lines(chunk_size=1, decode_unicode=True):
                 if not raw_line or not raw_line.startswith("data:"):
                     continue
                 json_str = raw_line[5:].strip()
@@ -460,7 +462,7 @@ class OpenAICompatibleAdapter(LLMProviderAdapter):
 
         try:
             resp.encoding = "utf-8"
-            for raw_line in resp.iter_lines(decode_unicode=True):
+            for raw_line in resp.iter_lines(chunk_size=1, decode_unicode=True):
                 if not raw_line or not raw_line.startswith("data:"):
                     continue
                 chunk_str = raw_line[5:].strip()
@@ -601,7 +603,7 @@ class OllamaLocalAdapter(LLMProviderAdapter):
 
         try:
             r.encoding = "utf-8"
-            for line in r.iter_lines(decode_unicode=True):
+            for line in r.iter_lines(chunk_size=1, decode_unicode=True):
                 if not line:
                     continue
                 try:

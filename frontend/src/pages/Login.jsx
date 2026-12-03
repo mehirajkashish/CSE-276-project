@@ -128,7 +128,7 @@ export default function Login() {
     setBackendUrlInput(getApiBaseUrl());
     setErrorMessage('');
     setBackendStatus('connecting');
-    const result = await ensureBackendConnected();
+    const result = await ensureBackendConnected({ forceProbe: true });
     setBackendUrlInput(result.url);
     if (result.connected) {
       setBackendStatus('connected');
@@ -143,7 +143,7 @@ export default function Login() {
   const handleResetBackendUrl = async () => {
     setApiBaseUrl('');
     setBackendStatus('connecting');
-    const result = await ensureBackendConnected();
+    const result = await ensureBackendConnected({ forceProbe: true });
     setBackendUrlInput(result.url);
     setErrorMessage('');
     setBackendStatus(result.connected ? 'connected' : 'offline');
@@ -202,7 +202,7 @@ export default function Login() {
         status === 504;
       if (isConnErr) {
         setBackendStatus('connecting');
-        const check = await ensureBackendConnected();
+        const check = await ensureBackendConnected({ forceProbe: true });
         setBackendUrlInput(check.url);
         if (check.connected) {
           setBackendStatus('connected');

@@ -51,6 +51,7 @@ export default function Profile() {
     total_chunks: 0,
     total_conversations: 0,
     total_questions: 0,
+    study_streak_days: 0,
   });
 
   useEffect(() => {
@@ -63,13 +64,17 @@ export default function Profile() {
 
   const loadStats = async () => {
     try {
-      const data = await dashboardApi.getStats();
-      if (data) {
+      const [data, analyticsData] = await Promise.all([
+        dashboardApi.getStats().catch(() => null),
+        dashboardApi.getAnalytics('7d').catch(() => null),
+      ]);
+      if (data || analyticsData) {
         setStats({
-          total_documents: data.total_documents || 0,
-          total_chunks: data.total_chunks || 0,
-          total_conversations: data.recent_conversations?.length || 0,
-          total_questions: data.total_questions || 12,
+          total_documents: data?.total_documents ?? analyticsData?.total_documents ?? 0,
+          total_chunks: data?.total_chunks ?? analyticsData?.total_chunks ?? 0,
+          total_conversations: data?.total_conversations ?? data?.recent_conversations?.length ?? 0,
+          total_questions: data?.total_questions ?? analyticsData?.total_questions_solved ?? 0,
+          study_streak_days: analyticsData?.study_streak_days ?? 0,
         });
       }
     } catch (e) {
@@ -185,7 +190,10 @@ export default function Profile() {
               <div className="flex items-center gap-3 pt-1 text-[11px] text-[#9A9A9A]">
                 <span className="flex items-center gap-1">
                   <Flame className="w-3.5 h-3.5 text-amber-400" />
-                  <strong className="text-white">5 Day</strong> Study Streak
+                  <strong className="text-white">
+                    {stats.study_streak_days} {stats.study_streak_days === 1 ? 'Day' : 'Days'}
+                  </strong>{' '}
+                  Study Streak
                 </span>
                 <span>•</span>
                 <span className="flex items-center gap-1">
@@ -198,7 +206,12 @@ export default function Profile() {
 
           <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end">
             <span className="text-[11px] text-[#9A9A9A] bg-[#0D0D0D] px-3 py-1.5 rounded-xl border border-[#262626]">
-              Member since: <strong className="text-white">Nov 2026</strong>
+              Member since:{' '}
+              <strong className="text-white">
+                {user?.created_at
+                  ? new Date(user.created_at).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+                  : 'Active Scholar'}
+              </strong>
             </span>
           </div>
         </div>
@@ -474,11 +487,13 @@ export default function Profile() {
             </div>
             <div className="p-4 rounded-xl bg-[#0D0D0D] border border-[#262626] space-y-1">
               <span className="text-xs text-[#9A9A9A]">Study Sessions</span>
-              <div className="text-xl font-bold text-white font-mono">{stats.total_conversations || 3}</div>
+              <div className="text-xl font-bold text-white font-mono">{stats.total_conversations}</div>
             </div>
             <div className="p-4 rounded-xl bg-[#0D0D0D] border border-[#262626] space-y-1">
               <span className="text-xs text-[#9A9A9A]">Study Streak</span>
-              <div className="text-xl font-bold text-amber-400 font-mono">5 Days 🔥</div>
+              <div className="text-xl font-bold text-amber-400 font-mono">
+                {stats.study_streak_days} {stats.study_streak_days === 1 ? 'Day' : 'Days'} 🔥
+              </div>
             </div>
           </div>
         </div>
