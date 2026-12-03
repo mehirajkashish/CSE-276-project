@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   GraduationCap,
@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import LandingSplash, { BrandFaviconLogo } from '../components/LandingIntro';
 
 // StudyMind AI specialized academic tools catalog (10 tools)
 const STUDYMIND_TOOLS = [
@@ -213,6 +214,28 @@ export default function ModernDarkApp() {
   const { toggleTheme, isDark } = useTheme();
   const { user, isAuthenticated, logout } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState('All Tools');
+  const [showIntro, setShowIntro] = useState(() => {
+    try {
+      return sessionStorage.getItem('studymind_intro_seen') !== 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [introRunKey, setIntroRunKey] = useState(0);
+
+  const handleIntroComplete = useCallback(() => {
+    try {
+      sessionStorage.setItem('studymind_intro_seen', 'true');
+    } catch {
+      // ignore storage failure
+    }
+    setShowIntro(false);
+  }, []);
+
+  const replayIntro = () => {
+    setIntroRunKey((k) => k + 1);
+    setShowIntro(true);
+  };
 
   // Unified action handler: requires authentication for any workspace function
   const handleAction = (protectedPath, mode = 'signup') => {
@@ -230,6 +253,7 @@ export default function ModernDarkApp() {
 
   return (
     <div className="min-h-screen bg-[#0D0D0D] text-white flex flex-col select-none font-sans overflow-x-hidden">
+      <LandingSplash key={introRunKey} isOpen={showIntro} onComplete={handleIntroComplete} />
       {/* ------------------------------------------------------------- */}
       {/* TOP NAVIGATION BAR (Clean SaaS Header, Matches Screenshot)     */}
       {/* ------------------------------------------------------------- */}
@@ -317,14 +341,36 @@ export default function ModernDarkApp() {
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 space-y-28">
         {/* 1. Centered Hero Block */}
         <section className="text-center space-y-6 max-w-3xl mx-auto">
+          {/* Interactive Animated Favicon Emblem */}
+          <div className="flex justify-center pb-1 animate-hero-rise-1">
+            <button
+              type="button"
+              onClick={replayIntro}
+              title="Replay StudyMind AI intro animation"
+              className="group relative inline-flex items-center justify-center rounded-2xl p-1 focus:outline-none"
+            >
+              <span
+                className="pointer-events-none absolute -inset-3 rounded-3xl bg-white/10 blur-xl animate-hero-halo group-hover:opacity-90 transition-opacity"
+                aria-hidden="true"
+              />
+              <span
+                className="landing-orbital-ring pointer-events-none absolute -inset-2 rounded-[20px] border border-dashed border-white/20 group-hover:rotate-45 group-hover:scale-105 transition-all duration-500"
+                aria-hidden="true"
+              />
+              <span className="relative block animate-hero-emblem group-hover:scale-105 transition-transform duration-300 shadow-xl rounded-[15px]">
+                <BrandFaviconLogo size={64} draw={!showIntro} />
+              </span>
+            </button>
+          </div>
+
           {/* Eyebrow Pill Badge */}
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-xs font-medium bg-[#1A1A1A] border border-[#2C2C2C] text-[#9A9A9A]">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-xs font-medium bg-[#1A1A1A] border border-[#2C2C2C] text-[#9A9A9A] animate-hero-rise-1">
             <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
             <span>AI-POWERED ACADEMIC COMPANION</span>
           </div>
 
           {/* Headline */}
-          <h1 className="text-4xl sm:text-6xl font-bold tracking-[-0.03em] leading-[1.08] text-white">
+          <h1 className="text-4xl sm:text-6xl font-bold tracking-[-0.03em] leading-[1.08] text-white animate-hero-rise-2">
             Master Complex{' '}
             <span className="font-serif italic font-normal text-white">
               Syllabus
@@ -337,14 +383,14 @@ export default function ModernDarkApp() {
           </h1>
 
           {/* Subtitle */}
-          <p className="text-sm sm:text-base text-[#9A9A9A] leading-relaxed max-w-xl mx-auto">
+          <p className="text-sm sm:text-base text-[#9A9A9A] leading-relaxed max-w-xl mx-auto animate-hero-rise-3">
             Your personal AI learning space. Grounded directly in your uploaded textbooks,
             lecture slides, and notes with exact page citations, active recall flashcards, and
             zero hallucinations.
           </p>
 
           {/* Call to Action Buttons */}
-          <div className="pt-4 flex items-center justify-center gap-3">
+          <div className="pt-4 flex items-center justify-center gap-3 animate-hero-rise-4">
             <button
               onClick={() => handleAction('/chat', 'login')}
               className="px-6 py-3 rounded-lg bg-white hover:bg-neutral-200 text-black font-semibold text-sm transition shadow-lg flex items-center gap-2 active:scale-95"

@@ -516,3 +516,136 @@ html[data-theme="light"] .text-\[\#F1F5FC\] {
 html[data-theme="light"] .text-\[\#8A9BB8\] {
   color: #475569 !important;
 }
+
+/* ------------------------------------------------------------- */
+/* LANDING FAVICON / LOGO ANIMATION SYSTEM                       */
+/* ------------------------------------------------------------- */
+@keyframes introTilePop {
+  0%   { opacity: 0; transform: scale(0.65) rotate(-8deg); }
+  65%  { opacity: 1; transform: scale(1.06) rotate(1.5deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+@keyframes introCapDraw {
+  from { stroke-dashoffset: 100; opacity: 0.2; }
+  20%  { opacity: 1; }
+  to   { stroke-dashoffset: 0; opacity: 1; }
+}
+
+@keyframes introOrbitalSpin {
+  0%   { opacity: 0; transform: scale(0.8) rotate(-45deg); }
+  35%  { opacity: 0.85; }
+  100% { opacity: 0.45; transform: scale(1.08) rotate(135deg); }
+}
+
+@keyframes introWordReveal {
+  0%   { opacity: 0; transform: translateY(12px); letter-spacing: 0.14em; }
+  100% { opacity: 1; transform: translateY(0); letter-spacing: -0.02em; }
+}
+
+@keyframes introBarFill {
+  0%   { transform: scaleX(0); opacity: 0.4; }
+  100% { transform: scaleX(1); opacity: 1; }
+}
+
+@keyframes heroFloatEmblem {
+  0%, 100% { transform: translateY(0px); }
+  50%      { transform: translateY(-5px); }
+}
+
+@keyframes heroHaloPulse {
+  0%, 100% { opacity: 0.35; transform: scale(1); }
+  50%      { opacity: 0.7; transform: scale(1.08); }
+}
+
+@keyframes heroRiseIn {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.animate-intro-tile {
+  animation: introTilePop 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-intro-cap-1 {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: introCapDraw 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.22s forwards;
+}
+
+.animate-intro-cap-2 {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: introCapDraw 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.46s forwards;
+}
+
+.animate-intro-cap-3 {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: introCapDraw 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.58s forwards;
+}
+
+.animate-intro-orbital {
+  animation: introOrbitalSpin 1.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-intro-word {
+  animation: introWordReveal 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.42s both;
+}
+
+.animate-intro-bar {
+  transform-origin: left center;
+  animation: introBarFill 1.2s cubic-bezier(0.22, 1, 0.36, 1) 0.15s both;
+}
+
+.animate-hero-emblem {
+  animation: heroFloatEmblem 4.2s ease-in-out infinite;
+}
+
+.animate-hero-halo {
+  animation: heroHaloPulse 3.6s ease-in-out infinite;
+}
+
+.animate-hero-rise-1 { animation: heroRiseIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.05s both; }
+.animate-hero-rise-2 { animation: heroRiseIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both; }
+.animate-hero-rise-3 { animation: heroRiseIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.25s both; }
+.animate-hero-rise-4 { animation: heroRiseIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.34s both; }
+
+/* Light Mode Splash & Emblem Overrides */
+html[data-theme="light"] .landing-splash-backdrop {
+  background-color: #F8FAFC !important;
+  color: #0F172A !important;
+}
+
+html[data-theme="light"] .favicon-tile-surface {
+  fill: #0F172A !important;
+}
+
+html[data-theme="light"] .favicon-cap-stroke {
+  stroke: #FFFFFF !important;
+}
+
+html[data-theme="light"] .landing-orbital-ring {
+  border-color: rgba(15, 23, 42, 0.22) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-intro-tile,
+  .animate-intro-cap-1,
+  .animate-intro-cap-2,
+  .animate-intro-cap-3,
+  .animate-intro-orbital,
+  .animate-intro-word,
+  .animate-intro-bar,
+  .animate-hero-emblem,
+  .animate-hero-halo,
+  .animate-hero-rise-1,
+  .animate-hero-rise-2,
+  .animate-hero-rise-3,
+  .animate-hero-rise-4 {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
